@@ -1,0 +1,58 @@
+load("@generate_parameter_library//:defs.bzl", "generate_parameter_library")
+load("@rosdistro//ament:defs.bzl", "ament_index")
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_shared_library")
+
+package(
+    default_applicable_licenses = ["//:license"],
+    default_visibility = ["//visibility:public"],
+)
+
+generate_parameter_library(
+    name = "kuka_kss_message_handler_parameters",
+    package_name = "kuka_kss_message_handler",
+    yaml_file = "src/kuka_kss_message_handler_parameters.yaml",
+)
+
+# Shared-library label -> its cc_library (static) half, as the registry's own
+# overlays key their DEPENDENCIES dicts.
+DEPS = {
+    "@controller_interface//:controller_interface": "@controller_interface//:controller_interface_library",
+    "@pluginlib//:pluginlib": "@pluginlib//:pluginlib_library",
+    "@rclcpp//:rclcpp": "@rclcpp//:rclcpp_library",
+    "@rclcpp_lifecycle//:rclcpp_lifecycle": "@rclcpp_lifecycle//:rclcpp_lifecycle_library",
+    "@realtime_tools//:realtime_tools": "@realtime_tools//:realtime_tools_library",
+    "@std_msgs//:cc_shared": "@std_msgs//:cc",
+    "//kuka_driver_interfaces:cc_shared": "//kuka_driver_interfaces:cc",
+    "//kuka_drivers_core:kuka_drivers_core": "//kuka_drivers_core:kuka_drivers_core_library",
+}
+
+cc_library(
+    name = "kuka_kss_message_handler_library",
+    srcs = ["src/kuka_kss_message_handler.cpp"],
+    hdrs = glob(["include/kuka_kss_message_handler/*.hpp", "include/kuka_kss_message_handler/*.h"]),
+    copts = ["-std=c++17"],
+    includes = ["include"],
+    local_defines = ["KUKA_KSS_MESSAGE_HANDLER_BUILDING_LIBRARY"],
+    deps = DEPS.values() + [":kuka_kss_message_handler_parameters"],
+)
+
+cc_shared_library(
+    name = "kuka_kss_message_handler",
+    dynamic_deps = DEPS.keys(),
+    exports_filter = [":kuka_kss_message_handler_library"],
+    shared_lib_name = "libkuka_kss_message_handler.so",
+    user_link_flags = ["-Wl,-rpath,$ORIGIN"],
+    deps = [":kuka_kss_message_handler_library"],
+)
+
+# controller_interface::ControllerInterface, loaded by pluginlib's dlopen, not
+# by Bazel label.
+ament_index(
+    name = "ament_index",
+    data_strip_prefix = package_name(),
+    export_name = "kuka_kss_message_handler",
+    libraries = [":kuka_kss_message_handler"],
+    package_xml = "package.xml",
+    plugin_category = "controller_interface",
+    plugins = ["kuka_kss_message_handler.xml"],
+)

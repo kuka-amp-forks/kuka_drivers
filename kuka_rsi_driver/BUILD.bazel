@@ -1,0 +1,223 @@
+load("@rosdistro//ament:defs.bzl", "ament_index")
+load("@rosdistro//cc:defs.bzl", "collect_transitive_dynamic_deps")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_shared_library", "cc_test")
+
+package(
+    default_applicable_licenses = ["//:license"],
+    default_visibility = ["//visibility:public"],
+)
+
+# Shared-library label -> its cc_library (static) half, as the registry's own
+# overlays key their DEPENDENCIES dicts.
+DEPS = {
+    "@controller_manager_msgs//:cc_shared": "@controller_manager_msgs//:cc",
+    "@hardware_interface//:hardware_interface": "@hardware_interface//:hardware_interface_library",
+    "@pluginlib//:pluginlib": "@pluginlib//:pluginlib_library",
+    "@rclcpp//:rclcpp": "@rclcpp//:rclcpp_library",
+    "@std_msgs//:cc_shared": "@std_msgs//:cc",
+    "//kuka_driver_interfaces:cc_shared": "//kuka_driver_interfaces:cc",
+    "//kuka_drivers_core:kuka_drivers_core": "//kuka_drivers_core:kuka_drivers_core_library",
+}
+
+# Not ROS packages: no shared half, linked statically everywhere.
+STATIC_ONLY_DEPS = [
+    "@rosdistro//cc:yaml-cpp_library",
+    "@kuka_external_control_sdk//kuka_external_control_sdk_iiqka2",
+]
+
+# Causes the visibility macros to use dllexport rather than dllimport, as
+# CMakeLists.txt's KUKA_RSI_DRIVER_BUILDING_LIBRARY does; prevents pluginlib
+# from pulling in Boost.
+LOCAL_DEFINES = [
+    "KUKA_RSI_DRIVER_BUILDING_LIBRARY",
+    "PLUGINLIB__DISABLE_BOOST_FUNCTIONS",
+]
+
+# One shared library carrying all three KSS backends (rsi_only, eki_rsi,
+# mxa_rsi): pluginlib discovers all three hardware_interface::SystemInterface
+# classes it exports, as CMakeLists.txt's single add_library does.
+cc_library(
+    name = "kuka_rsi_driver_library",
+    srcs = [
+        "src/hardware_interface_eki_rsi.cpp",
+        "src/hardware_interface_mxa_rsi.cpp",
+        "src/hardware_interface_rsi_base.cpp",
+        "src/hardware_interface_rsi_only.cpp",
+        "src/rsi_xml_configuration_parser.cpp",
+    ],
+    hdrs = glob([
+        "include/kuka_rsi_driver/*.hpp",
+        "include/kuka_rsi_driver/*.h",
+    ]),
+    copts = ["-std=c++17"],
+    includes = ["include"],
+    local_defines = LOCAL_DEFINES,
+    deps = DEPS.values() + STATIC_ONLY_DEPS,
+)
+
+cc_shared_library(
+    name = "kuka_rsi_driver",
+    dynamic_deps = DEPS.keys(),
+    exports_filter = [":kuka_rsi_driver_library"],
+    shared_lib_name = "libkuka_rsi_driver.so",
+    user_link_flags = ["-Wl,-rpath,$ORIGIN"],
+    deps = [":kuka_rsi_driver_library"],
+)
+
+ROBOT_MANAGER_DEPS = {
+    "@controller_manager_msgs//:cc_shared": "@controller_manager_msgs//:cc",
+    "@rclcpp//:rclcpp": "@rclcpp//:rclcpp_library",
+    "@rclcpp_lifecycle//:rclcpp_lifecycle": "@rclcpp_lifecycle//:rclcpp_lifecycle_library",
+    "@std_msgs//:cc_shared": "@std_msgs//:cc",
+    "//kuka_driver_interfaces:cc_shared": "//kuka_driver_interfaces:cc",
+    "//kuka_drivers_core:kuka_drivers_core": "//kuka_drivers_core:kuka_drivers_core_library",
+}
+
+# STATIC in CMakeLists.txt: linked privately into the two robot_manager
+# executables below, not installed on its own.
+cc_library(
+    name = "robot_manager_base",
+    srcs = ["src/robot_manager_base.cpp"],
+    hdrs = ["include/kuka_rsi_driver/robot_manager_base.hpp"],
+    copts = ["-std=c++17"],
+    includes = ["include"],
+    deps = ROBOT_MANAGER_DEPS.values() + ["//kuka_drivers_core:communication_helpers"],
+)
+
+# A binary linking a ROS shared library's static half also needs the full
+# transitive closure of shared libraries it depends on as dynamic_deps, or
+# symbols the static half only forward-declares (rosidl_typesupport_cpp's
+# __get_type_description and friends, defined in each message's own .so)
+# never resolve. See controller_manager's own ros2_control_node for the
+# pattern this mirrors.
+collect_transitive_dynamic_deps(
+    name = "robot_manager_transitive_dynamic_deps",
+    dynamic_deps = ROBOT_MANAGER_DEPS.keys(),
+)
+
+cc_binary(
+    name = "robot_manager_node_extended",
+    srcs = [
+        "src/robot_manager_node_extended.cpp",
+        "include/kuka_rsi_driver/robot_manager_node_extended.hpp",
+    ],
+    copts = ["-std=c++17"],
+    includes = ["include"],
+    deps = [":robot_manager_base"] + ROBOT_MANAGER_DEPS.values(),
+    dynamic_deps = [":robot_manager_transitive_dynamic_deps"],
+)
+
+cc_binary(
+    name = "robot_manager_node_rsi_only",
+    srcs = [
+        "src/robot_manager_node_rsi_only.cpp",
+        "include/kuka_rsi_driver/robot_manager_node_rsi_only.hpp",
+    ],
+    copts = ["-std=c++17"],
+    includes = ["include"],
+    deps = [":robot_manager_base"] + ROBOT_MANAGER_DEPS.values(),
+    dynamic_deps = [":robot_manager_transitive_dynamic_deps"],
+)
+
+# velocity_estimator.hpp is header-only; CMakeLists.txt links no library here.
+cc_test(
+    name = "test_velocity_estimator",
+    size = "small",
+    srcs = [
+        "test/test_velocity_estimator.cpp",
+        "include/kuka_rsi_driver/velocity_estimator.hpp",
+    ],
+    copts = ["-std=c++17"],
+    includes = ["include"],
+    deps = ["@googletest//:gtest_main"],
+)
+
+collect_transitive_dynamic_deps(
+    name = "kuka_rsi_driver_transitive_dynamic_deps",
+    testonly = True,
+    dynamic_deps = DEPS.keys(),
+)
+
+cc_test(
+    name = "test_rsi_xml_configuration_parser",
+    size = "small",
+    srcs = ["test/test_rsi_xml_configuration_parser.cpp"],
+    copts = ["-std=c++17"],
+    data = ["config/rsi_xml_config_example.yaml"],
+    includes = ["include"],
+    local_defines = [
+        "RSI_XML_CONFIG_EXAMPLE=\\\"$(rootpath config/rsi_xml_config_example.yaml)\\\"",
+    ],
+    deps = [":kuka_rsi_driver_library", "@googletest//:gtest_main"] + STATIC_ONLY_DEPS,
+    dynamic_deps = [":kuka_rsi_driver_transitive_dynamic_deps"],
+)
+
+cc_test(
+    name = "test_robot_status_manager",
+    size = "small",
+    srcs = ["test/test_robot_status_manager.cpp"],
+    copts = ["-std=c++17"],
+    includes = ["include"],
+    deps = [":kuka_rsi_driver_library", "@googletest//:gtest_main"] + STATIC_ONLY_DEPS,
+    dynamic_deps = [":kuka_rsi_driver_transitive_dynamic_deps"],
+)
+
+# The hardware_interface plugin the cell commissions, loaded through
+# pluginlib exactly as the controller_manager would: proves its
+# ament_index/plugin XML is exported, not just that it compiles. The
+# plugin .so is dlopen'd by class name via :ament_index's data, not linked,
+# so this only needs hardware_interface and pluginlib themselves.
+PLUGIN_LOADING_DEPS = {
+    "@hardware_interface//:hardware_interface": "@hardware_interface//:hardware_interface_library",
+    "@pluginlib//:pluginlib": "@pluginlib//:pluginlib_library",
+}
+
+collect_transitive_dynamic_deps(
+    name = "plugin_loading_transitive_dynamic_deps",
+    testonly = True,
+    dynamic_deps = PLUGIN_LOADING_DEPS.keys(),
+)
+
+# hardware_interface's own ament_index bundles test:test_hardware_components,
+# whose shared library resolves to a different config than the one DEPS
+# above already pulls in and collides with it at link time. pluginlib only
+# needs the "hardware_interface" package's own resource-index marker, so
+# this registers just that, not the library bundle.
+ament_index(
+    name = "hardware_interface_package_marker",
+    export_name = "hardware_interface",
+    package_xml = "@hardware_interface//:package.xml",
+)
+
+cc_test(
+    name = "test_hardware_interface_plugin_loading",
+    size = "small",
+    srcs = ["test/test_hardware_interface_plugin_loading.cpp"],
+    copts = ["-std=c++17"],
+    data = [":ament_index", ":hardware_interface_package_marker"],
+    includes = ["include"],
+    deps = PLUGIN_LOADING_DEPS.values() + ["@googletest//:gtest_main"],
+    dynamic_deps = [":plugin_loading_transitive_dynamic_deps"],
+)
+
+# hardware_interface loads these by the plugin class names they declare, not
+# by label, so pluginlib's dlopen finds them in an installed lib/ (or
+# bazel-bin next to this target, via the shared library's rpath above).
+ament_index(
+    name = "ament_index",
+    data = glob(["config/**", "launch/**"]),
+    data_strip_prefix = package_name(),
+    export_name = "kuka_rsi_driver",
+    lib_data = [
+        ":robot_manager_node_extended",
+        ":robot_manager_node_rsi_only",
+    ],
+    libraries = [":kuka_rsi_driver"],
+    package_xml = "package.xml",
+    plugin_category = "hardware_interface",
+    plugins = [
+        "eki_rsi_hardware_interface.xml",
+        "mxa_rsi_hardware_interface.xml",
+        "rsi_hardware_interface.xml",
+    ],
+)

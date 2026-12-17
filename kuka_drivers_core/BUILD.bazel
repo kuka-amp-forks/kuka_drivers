@@ -1,0 +1,61 @@
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_shared_library")
+
+package(
+    default_applicable_licenses = ["//:license"],
+    default_visibility = ["//visibility:public"],
+)
+
+# Shared-library label -> its cc_library (static) half, as the registry's own
+# overlays key their DEPENDENCIES dicts.
+COMMUNICATION_HELPERS_DEPS = {
+    "@controller_manager_msgs//:cc_shared": "@controller_manager_msgs//:cc",
+    "@rclcpp//:rclcpp": "@rclcpp//:rclcpp_library",
+}
+
+# Header-only in CMakeLists.txt too (its add_library has no .cpp sources):
+# the install carries its headers, nothing to link.
+cc_library(
+    name = "communication_helpers",
+    hdrs = glob(["include/communication_helpers/*.hpp"]),
+    copts = ["-std=c++17"],
+    includes = ["include"],
+    deps = COMMUNICATION_HELPERS_DEPS.values(),
+)
+
+CORE_DEPS = {
+    "@controller_manager_msgs//:cc_shared": "@controller_manager_msgs//:cc",
+    "@hardware_interface//:hardware_interface": "@hardware_interface//:hardware_interface_library",
+    "@lifecycle_msgs//:cc_shared": "@lifecycle_msgs//:cc",
+    "@rclcpp//:rclcpp": "@rclcpp//:rclcpp_library",
+    "@rclcpp_lifecycle//:rclcpp_lifecycle": "@rclcpp_lifecycle//:rclcpp_lifecycle_library",
+    "@std_msgs//:cc_shared": "@std_msgs//:cc",
+}
+
+# control_node and lifecycle_manager (kuka_drivers_core's own executables, not
+# used by the amp cell configs, which launch controller_manager/
+# ros2_control_node directly) are not ported.
+cc_library(
+    name = "kuka_drivers_core_library",
+    srcs = [
+        "src/controller_handler.cpp",
+        "src/joint_interface_validator.cpp",
+        "src/parameter_handler.cpp",
+        "src/ros2_base_lc_node.cpp",
+        "src/ros2_base_node.cpp",
+    ],
+    hdrs = glob(["include/kuka_drivers_core/*.hpp"]),
+    copts = ["-std=c++17"],
+    includes = ["include"],
+    visibility = ["//visibility:public"],
+    deps = CORE_DEPS.values() + [":communication_helpers"],
+)
+
+cc_shared_library(
+    name = "kuka_drivers_core",
+    dynamic_deps = CORE_DEPS.keys(),
+    exports_filter = [":kuka_drivers_core_library"],
+    shared_lib_name = "libkuka_drivers_core.so",
+    user_link_flags = ["-Wl,-rpath,$ORIGIN"],
+    visibility = ["//visibility:public"],
+    deps = [":kuka_drivers_core_library"],
+)
