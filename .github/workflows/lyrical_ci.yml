@@ -24,7 +24,7 @@ env:
   SDK_REPO: https://github.com/kuka-amp-forks/kuka_external_control_sdk.git
   SDK_REF: bc92a26cae80a8851f085b759a224580213627fe
   DESC_REPO: https://github.com/kuka-amp-forks/kuka_robot_descriptions.git
-  DESC_REF: d8b41feab96dad453b188a4d192ab95736d473eb
+  DESC_REF: 6ad95cf8328e3a27e8599ab7f3b07c9289954fe4
   RMW_IMPLEMENTATION: rmw_zenoh_cpp
 
 jobs:
