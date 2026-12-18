@@ -32,7 +32,7 @@ single_version_override(
 bazel_dep(name = "kuka_external_control_sdk", version = "2.0.0")
 git_override(
     module_name = "kuka_external_control_sdk",
-    commit = "8aed92f2aa0f016de00080889e3da800b9c3274c",  # SDK_REF
+    commit = "3edff7f6c069b229b477097a986fef20d2bb2604",  # SDK_REF
     remote = "https://github.com/kuka-amp-forks/kuka_external_control_sdk.git",
 )
 
