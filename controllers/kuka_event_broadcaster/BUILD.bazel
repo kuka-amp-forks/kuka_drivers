@@ -1,0 +1,58 @@
+load("@generate_parameter_library//:defs.bzl", "generate_parameter_library")
+load("@rosdistro//ament:defs.bzl", "ament_index")
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_shared_library")
+
+package(
+    default_applicable_licenses = ["//:license"],
+    default_visibility = ["//visibility:public"],
+)
+
+generate_parameter_library(
+    name = "kuka_event_broadcaster_parameters",
+    package_name = "kuka_event_broadcaster",
+    yaml_file = "src/kuka_event_broadcaster_parameters.yaml",
+)
+
+# Shared-library label -> its cc_library (static) half, as the registry's own
+# overlays key their DEPENDENCIES dicts.
+DEPS = {
+    "@controller_interface//:controller_interface": "@controller_interface//:controller_interface_library",
+    "@pluginlib//:pluginlib": "@pluginlib//:pluginlib_library",
+    "@realtime_tools//:realtime_tools": "@realtime_tools//:realtime_tools_library",
+    "//kuka_driver_interfaces:cc_shared": "//kuka_driver_interfaces:cc",
+    "//kuka_drivers_core:kuka_drivers_core": "//kuka_drivers_core:kuka_drivers_core_library",
+}
+
+cc_library(
+    name = "kuka_event_broadcaster_library",
+    srcs = ["src/kuka_event_broadcaster.cpp"],
+    hdrs = glob(["include/kuka_event_broadcaster/*.hpp", "include/kuka_event_broadcaster/*.h"]),
+    copts = ["-std=c++17"],
+    includes = ["include"],
+    local_defines = [
+        "KUKA_EVENT_BROADCASTER_BUILDING_LIBRARY",
+        "PLUGINLIB__DISABLE_BOOST_FUNCTIONS",
+    ],
+    deps = DEPS.values() + [":kuka_event_broadcaster_parameters"],
+)
+
+cc_shared_library(
+    name = "kuka_event_broadcaster",
+    dynamic_deps = DEPS.keys(),
+    exports_filter = [":kuka_event_broadcaster_library"],
+    shared_lib_name = "libkuka_event_broadcaster.so",
+    user_link_flags = ["-Wl,-rpath,$ORIGIN"],
+    deps = [":kuka_event_broadcaster_library"],
+)
+
+# controller_interface::ControllerInterface, loaded by pluginlib's dlopen, not
+# by Bazel label.
+ament_index(
+    name = "ament_index",
+    data_strip_prefix = package_name(),
+    export_name = "kuka_event_broadcaster",
+    libraries = [":kuka_event_broadcaster"],
+    package_xml = "package.xml",
+    plugin_category = "controller_interface",
+    plugins = ["controller_plugins.xml"],
+)

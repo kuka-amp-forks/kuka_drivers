@@ -1,0 +1,52 @@
+"""kuka_drivers: ROS 2 control stack for KUKA KSS robots (RSI, EKI, mxAutomation)."""
+
+module(
+    name = "kuka_drivers",
+    version = "2.0.0",
+)
+
+bazel_dep(name = "googletest", version = "1.18.0.bcr.1")
+bazel_dep(name = "rules_cc", version = "0.2.26.rcr.1")
+bazel_dep(name = "rules_license", version = "1.0.0")
+
+# ROS 2 Lyrical from the ROS Central Registry: `ros` pins every package of the
+# release to one consistent set, the same snapshot the root module that pins
+# this one resolves (keeps this module's graph from picking a different
+# snapshot when built standalone vs. pinned in).
+bazel_dep(name = "ros", version = "lyrical.2026-10-05.rcr.0")
+bazel_dep(name = "rosdistro", version = "lyrical.2026-10-05.rcr.0")
+
+# Every ament_index/ament_package chains to rosdistro's own `:ament_package`,
+# which otherwise bundles the whole distribution's third-party libraries and
+# pip packages (the root module that pins this one carries the same patch).
+single_version_override(
+    module_name = "rosdistro",
+    patch_strip = 1,
+    patches = ["//patches:rosdistro_lean_ament_package.patch"],
+    version = "lyrical.2026-10-05.rcr.0",
+)
+
+# The companion SDK module: iiQKA.OS2 client library the hardware_interface
+# plugins link. Pinned at the commit kuka_drivers' own CI tests against
+# (SDK_REF below), not the SDK's live branch tip.
+bazel_dep(name = "kuka_external_control_sdk", version = "2.0.0")
+git_override(
+    module_name = "kuka_external_control_sdk",
+    commit = "3edff7f6c069b229b477097a986fef20d2bb2604",  # SDK_REF
+    remote = "https://github.com/kuka-amp-forks/kuka_external_control_sdk.git",
+)
+
+# The packages this module's BUILD files name directly, at the registry's
+# 0.0.0 convention: they resolve to `ros`'s pin above.
+bazel_dep(name = "controller_interface", version = "0.0.0")
+bazel_dep(name = "controller_manager_msgs", version = "0.0.0")
+bazel_dep(name = "generate_parameter_library", version = "0.0.0")
+bazel_dep(name = "hardware_interface", version = "0.0.0")
+bazel_dep(name = "lifecycle_msgs", version = "0.0.0")
+bazel_dep(name = "pluginlib", version = "0.0.0")
+bazel_dep(name = "rclcpp", version = "0.0.0")
+bazel_dep(name = "rclcpp_lifecycle", version = "0.0.0")
+bazel_dep(name = "realtime_tools", version = "0.0.0")
+bazel_dep(name = "rosidl_default_generators", version = "0.0.0")
+bazel_dep(name = "rosidl_default_runtime", version = "0.0.0")
+bazel_dep(name = "std_msgs", version = "0.0.0")

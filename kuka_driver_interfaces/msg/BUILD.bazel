@@ -1,0 +1,53 @@
+load("@rosidl_default_generators//:defs.bzl", "ros_message")
+
+package(
+    default_applicable_licenses = ["//:license"],
+    default_visibility = ["//visibility:public"],
+)
+
+exports_files([
+    "FriConfiguration.msg",
+    "FRIState.msg",
+    "FRIStateArray.msg",
+    "HardwareEvent.msg",
+    "KssStatus.msg",
+    "KssStatusArray.msg",
+])
+
+ros_message(
+    name = "FriConfiguration",
+    src = "FriConfiguration.msg",
+    package = "kuka_driver_interfaces",
+)
+
+ros_message(
+    name = "FRIState",
+    src = "FRIState.msg",
+    package = "kuka_driver_interfaces",
+)
+
+ros_message(
+    name = "FRIStateArray",
+    src = "FRIStateArray.msg",
+    package = "kuka_driver_interfaces",
+    deps = [":FRIState"],
+)
+
+ros_message(
+    name = "HardwareEvent",
+    src = "HardwareEvent.msg",
+    package = "kuka_driver_interfaces",
+)
+
+ros_message(
+    name = "KssStatus",
+    src = "KssStatus.msg",
+    package = "kuka_driver_interfaces",
+)
+
+ros_message(
+    name = "KssStatusArray",
+    src = "KssStatusArray.msg",
+    package = "kuka_driver_interfaces",
+    deps = [":KssStatus"],
+)

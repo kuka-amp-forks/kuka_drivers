@@ -1,0 +1,19 @@
+load("@rosidl_default_generators//:defs.bzl", "default_generators")
+
+package(
+    default_applicable_licenses = ["//:license"],
+    default_visibility = ["//visibility:public"],
+)
+
+default_generators(
+    export_name = "kuka_driver_interfaces",
+    package_xml = "package.xml",
+    deps = [
+        "//kuka_driver_interfaces/msg:FRIState",
+        "//kuka_driver_interfaces/msg:FRIStateArray",
+        "//kuka_driver_interfaces/msg:FriConfiguration",
+        "//kuka_driver_interfaces/msg:HardwareEvent",
+        "//kuka_driver_interfaces/msg:KssStatus",
+        "//kuka_driver_interfaces/msg:KssStatusArray",
+    ],
+)

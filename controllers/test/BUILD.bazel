@@ -1,0 +1,47 @@
+load("@rosdistro//ament:defs.bzl", "ament_index")
+load("@rosdistro//cc:defs.bzl", "collect_transitive_dynamic_deps")
+load("@rules_cc//cc:defs.bzl", "cc_test")
+
+DEPS = {
+    "@controller_interface//:controller_interface": "@controller_interface//:controller_interface_library",
+    "@pluginlib//:pluginlib": "@pluginlib//:pluginlib_library",
+}
+
+collect_transitive_dynamic_deps(
+    name = "plugin_loading_transitive_dynamic_deps",
+    testonly = True,
+    dynamic_deps = DEPS.keys(),
+)
+
+# controller_interface's own ament_index transitively deps on
+# hardware_interface's ament_package, which bundles
+# hardware_interface//test:test_hardware_components; that plugin's shared
+# library resolves to a different config than controller_interface's own and
+# collides with it at link time. pluginlib only needs the
+# "controller_interface" package's own resource-index marker, so this
+# registers just that, not the library bundle.
+ament_index(
+    name = "controller_interface_package_marker",
+    export_name = "controller_interface",
+    package_xml = "@controller_interface//:package.xml",
+)
+
+# The three kuka_controllers the cell's controllers.yaml names, loaded
+# through pluginlib exactly as the controller_manager would: proves each
+# one's ament_index/plugin XML is exported, not just that it compiles. The
+# plugin .so's are dlopen'd by class name via data, not linked, so this only
+# needs controller_interface itself (for the base class).
+cc_test(
+    name = "test_plugin_loading",
+    size = "small",
+    srcs = ["test_plugin_loading.cpp"],
+    copts = ["-std=c++17"],
+    data = [
+        ":controller_interface_package_marker",
+        "//controllers/kuka_control_mode_handler:ament_index",
+        "//controllers/kuka_event_broadcaster:ament_index",
+        "//controllers/kuka_kss_message_handler:ament_index",
+    ],
+    deps = DEPS.values() + ["@googletest//:gtest_main"],
+    dynamic_deps = [":plugin_loading_transitive_dynamic_deps"],
+)
