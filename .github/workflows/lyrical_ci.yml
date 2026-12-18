@@ -1,9 +1,8 @@
 name: Lyrical CI
 run-name: Lyrical CI - ${{ github.event_name }}
 
-# Builds the RSI driver against the same Lyrical apt snapshot and dependency pins
-# amp_robot's manipulator uses then runs kuka_rsi_driver's launch tests
-# against kuka_rsi_simulator.
+# Builds the RSI driver on the latest Lyrical release, then runs
+# kuka_rsi_driver's launch tests against kuka_rsi_simulator.
 
 on:
   push:
@@ -21,23 +20,19 @@ permissions:
   checks: write
 
 env:
-  # Keep in sync with amp_robot's manipulator lyrical references
-  ROS_APT_SNAPSHOT_DATE: "2026-09-18"
-  UBUNTU_CODENAME: resolute
+  # Keep in sync with robot/manipulator/deps.repos in kuka-amp/amp
   SDK_REPO: https://github.com/kuka-amp-forks/kuka_external_control_sdk.git
   SDK_REF: bc92a26cae80a8851f085b759a224580213627fe
   DESC_REPO: https://github.com/kuka-amp-forks/kuka_robot_descriptions.git
-  DESC_REF: d8b41feab96dad453b188a4d192ab95736d473eb
+  DESC_REF: 6ad95cf8328e3a27e8599ab7f3b07c9289954fe4
   RMW_IMPLEMENTATION: rmw_zenoh_cpp
-  # Floor for the Zenoh freeze fix; drop ros2-testing once a dated snapshot carries 0.10.7 or later.
-  ZENOH_MIN_VERSION: "0.10.7"
 
 jobs:
   build_test:
     name: Build and test on Lyrical
     runs-on: ubuntu-latest
     container:
-      image: ros@sha256:0c19f326a339ed770ef1d4c0646a8b53bdb49dd5ff74b6de41ebdb8ac21e1806
+      image: ros:lyrical-ros-base
     defaults:
       run:
         shell: bash
@@ -47,50 +42,13 @@ jobs:
         with:
           path: ws/src/kuka_drivers
 
-      - name: Pin apt to the ROS snapshot and install build tools
+      - name: Install build tools
         run: |
           set -euo pipefail
-          rm -f /etc/apt/sources.list.d/ros2*.list /etc/apt/sources.list.d/ros2*.sources
-          echo "deb [trusted=yes] http://snapshots.ros.org/${ROS_DISTRO}/${ROS_APT_SNAPSHOT_DATE}/ubuntu ${UBUNTU_CODENAME} main" \
-            > /etc/apt/sources.list.d/ros2-snapshot.list
-          # Testing at low priority except the two Zenoh packages, which outrank the snapshot.
-          echo "deb [trusted=yes] http://packages.ros.org/ros2-testing/ubuntu ${UBUNTU_CODENAME} main" \
-            > /etc/apt/sources.list.d/ros2-testing.list
-          # Match by host, not Release Origin, which testing shares with the snapshot.
-          cat > /etc/apt/preferences.d/ros2-testing <<EOF
-          Package: ros-${ROS_DISTRO}-rmw-zenoh-cpp ros-${ROS_DISTRO}-zenoh-cpp-vendor
-          Pin: origin "packages.ros.org"
-          Pin-Priority: 600
-
-          Package: *
-          Pin: origin "packages.ros.org"
-          Pin-Priority: 1
-          EOF
           apt-get update -qq
-          ros_pkgs=$(apt list --upgradable 2>/dev/null | grep -oP "^ros-${ROS_DISTRO}-[^/]+" || true)
-          if [ -n "${ros_pkgs}" ]; then
-            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --only-upgrade \
-              -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold ${ros_pkgs}
-          fi
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
             git python3-vcstool python3-colcon-common-extensions python3-rosdep \
             "ros-${ROS_DISTRO}-zenoh-cpp-vendor" "ros-${ROS_DISTRO}-rmw-zenoh-cpp"
-          # Hold them so rosdep cannot swap in the snapshot's build.
-          apt-mark hold "ros-${ROS_DISTRO}-zenoh-cpp-vendor" "ros-${ROS_DISTRO}-rmw-zenoh-cpp"
-
-      - name: Check the rmw_zenoh_cpp version floor
-        run: |
-          set -euo pipefail
-          low=""
-          for pkg in "ros-${ROS_DISTRO}-rmw-zenoh-cpp" "ros-${ROS_DISTRO}-zenoh-cpp-vendor"; do
-            ver=$(dpkg-query -W -f='${Version}' "${pkg}")
-            echo "${pkg} ${ver}"
-            dpkg --compare-versions "${ver}" ge "${ZENOH_MIN_VERSION}" || low="${low} ${pkg}=${ver}"
-          done
-          if [ -n "${low}" ]; then
-            echo "Below the ${ZENOH_MIN_VERSION} floor:${low}" >&2
-            exit 1
-          fi
 
       - name: Fetch the SDK and the robot descriptions at their pins
         run: |
@@ -113,21 +71,6 @@ jobs:
             ros-${ROS_DISTRO}-controller-manager ros-${ROS_DISTRO}-hardware-interface \
             ros-${ROS_DISTRO}-joint-trajectory-controller ros-${ROS_DISTRO}-rmw-zenoh-cpp \
             ros-${ROS_DISTRO}-zenoh-cpp-vendor
-          # Fail if any unpinned installed version isn't also in the snapshot.
-          allowed="ros-${ROS_DISTRO}-rmw-zenoh-cpp ros-${ROS_DISTRO}-zenoh-cpp-vendor"
-          leaked=""
-          for pkg in $(dpkg-query -W -f='${db:Status-Status} ${Package}\n' "ros-${ROS_DISTRO}-*" 2>/dev/null \
-              | awk '$1=="installed"{print $2}'); do
-            case " ${allowed} " in *" ${pkg} "*) continue ;; esac
-            ver=$(dpkg-query -W -f='${Version}' "${pkg}")
-            if ! apt-cache madison "${pkg}" | awk -v v="${ver}" -F' \\| ' '$2==v' | grep -q snapshots.ros.org; then
-              leaked="${leaked} ${pkg}=${ver}"
-            fi
-          done
-          if [ -n "${leaked}" ]; then
-            echo "Packages installed from ros2-testing beyond the pinned two:${leaked}" >&2
-            exit 1
-          fi
 
       - name: colcon build
         run: |
